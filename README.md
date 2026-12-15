@@ -2,6 +2,37 @@
 
 Bot Discord + API untuk cashback item Roblox: verifikasi username, pencatatan pembelian dalam kartu gambar, saldo gabungan, syarat Community yang dapat diatur, dan antrean payout manual.
 
+## Pemulihan koneksi Neon
+
+Paket ini berisi source bot dan API. File asli tidak perlu dihapus. Simpan konfigurasi dan variabel rahasia yang sudah ada di hosting. Jangan mengganti nilai produksi dengan isi `.env.example`. Kedua file Lua di ZIP asli kosong sehingga tidak disertakan dalam paket ini. Gunakan skrip Roblox yang sudah terpasang. Langkah pemasangan skrip Roblox di bawah mengacu pada proyek asal.
+
+### Memasang pembaruan
+
+1. Masukkan perubahan di `src/` dan `package.json` ke proyek bot yang sama. Sertakan folder `test/` untuk pengujian lokal. Tidak perlu mengubah skema, mereset database atau membuat bot baru.
+2. Jika hosting membangun dengan Dockerfile yang disertakan, lakukan build ulang sumber dan deploy ke service bot yang sama. Jika menjalankan Node langsung, gunakan Node 24 dan jalankan `npm ci`, `npm run build`, lalu `npm start`. Hindari dua instance bot aktif dengan konfigurasi yang sama.
+3. Saat bot sudah tersambung, log menampilkan `Nekobuxx aktif sebagai ...`. Selama inisialisasi database gagal, Discord dan API belum siap. Batas waktu health check di hosting masih bisa memicu restart. Setelah bot berjalan, `/health` hanya menunjukkan bahwa HTTP server hidup.
+
+### Memeriksa DNS dari tempat bot berjalan
+
+Jalankan `npm run db:check` di terminal service bot setelah build. Perintah ini memakai variabel environment bot, termasuk `DATABASE_URL`. Pemeriksaan mencoba DNS dan `SELECT 1` tanpa mengirim pesan, menjalankan migrasi, atau mengubah saldo. Jika DNS database gagal, program juga memeriksa DNS `discord.com` sebagai pembanding.
+
+| Hasil | Tindakan |
+| --- | --- |
+| Kedua nama gagal diakses melalui DNS | Periksa resolver, jaringan dan status penyedia hosting. |
+| DNS database gagal, DNS Discord berhasil | Cocokkan hostname di variabel hosting dengan Connect di Neon untuk branch dan endpoint yang benar. Gangguan DNS pada domain tertentu masih mungkin terjadi. |
+| DNS database OK, lalu kode 28P01 | Periksa kredensial PostgreSQL di hosting. |
+| DNS database OK, lalu PostgreSQL SELECT 1 OK | Koneksi berfungsi saat pemeriksaan. Periksa log terbaru jika gangguan muncul sesekali. |
+
+Jangan kirim `DATABASE_URL`, token, atau password ke chat. Catat kode error, hasil pemeriksaan dan jam kejadian saja.
+
+### Perubahan dan batas pemulihan
+
+- Saat inisialisasi PostgreSQL, error sementara seperti `EAI_AGAIN` memicu jeda 2, 4, 8, 16, 32, lalu maksimal 60 detik antarpencobaan. Konfigurasi salah dan izin ditolak tetap menghentikan startup agar bisa ditindaklanjuti. Timeout untuk memperoleh koneksi 10 detik.
+- Scheduler membership menangani kegagalan saat memuat daftar akun atau memproses antrean klaim. Kedua scheduler menunggu tugas sebelumnya selesai. Kegagalan jaringan sementara memperpanjang jeda hingga 5 menit. Setelah pulih, interval normal berlaku kembali.
+- Pool menangani putusnya koneksi idle. Log startup dan scheduler menampilkan kode error tanpa mencetak URL koneksi.
+- Perbaikan ini tidak mengubah pencatatan saldo atau mekanisme pembayaran. Jika Discord menerima kartu tetapi database terputus sebelum ID pesannya tersimpan, kartu bisa terkirim ulang lewat antrean lama. Periksa log sebelum melakukan tindakan manual.
+- Untuk pemeriksaan lokal, jalankan `npm run check` dan `npm test`. Pengujian memakai simulasi kegagalan dan tidak memerlukan akun produksi.
+
 ## Cara kerja
 
 1. User menekan **Hubungkan Akun**, memasukkan username Roblox, lalu mengonfirmasi avatar dan Roblox User ID.

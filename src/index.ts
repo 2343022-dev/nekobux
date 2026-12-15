@@ -13,18 +13,20 @@ import { startMembershipScheduler } from "./membership.js";
 import { recordPurchase, startPurchaseCardRetryScheduler } from "./purchases.js";
 import { startApiServer } from "./server.js";
 import { config } from "./config.js";
+import { failureCode, waitForDatabase } from "./recovery.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 let api: FastifyInstance | null = null;
-let scheduler: NodeJS.Timeout | null = null;
-let purchaseCardScheduler: NodeJS.Timeout | null = null;
+const stopping = new AbortController();
+let stopMembership: (() => void) | undefined;
+let stopPurchaseCards: (() => void) | undefined;
 
 client.once(Events.ClientReady, async (readyClient) => {
   try {
     await registerCommands();
     api = await startApiServer((purchase) => recordPurchase(client, purchase));
-    scheduler = startMembershipScheduler(() => processClaimQueue(client));
-    purchaseCardScheduler = startPurchaseCardRetryScheduler(client);
+    stopMembership = startMembershipScheduler(() => processClaimQueue(client));
+    stopPurchaseCards = startPurchaseCardRetryScheduler(client);
     console.log(`Nekobuxx aktif sebagai ${readyClient.user.tag}.`);
   } catch (error) {
     console.error("Gagal menyiapkan bot:", error);
@@ -38,8 +40,9 @@ client.on(Events.InteractionCreate, (interaction: Interaction) => {
 });
 
 async function shutdown(): Promise<void> {
-  if (scheduler) clearInterval(scheduler);
-  if (purchaseCardScheduler) clearInterval(purchaseCardScheduler);
+  stopping.abort();
+  stopMembership?.();
+  stopPurchaseCards?.();
   if (api) await api.close();
   client.destroy();
   await closePool();
@@ -48,5 +51,13 @@ async function shutdown(): Promise<void> {
 process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
 
-await initDatabase();
-await client.login(config.discordToken);
+try {
+  const ready = await waitForDatabase(initDatabase, stopping.signal);
+  if (ready && !stopping.signal.aborted) await client.login(config.discordToken);
+} catch (error) {
+  if (!stopping.signal.aborted) {
+    console.error(`[startup] ${failureCode(error)}. Periksa konfigurasi database dan Discord.`);
+    await shutdown();
+    process.exitCode = 1;
+  }
+}

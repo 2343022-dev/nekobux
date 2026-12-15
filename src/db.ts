@@ -1,4 +1,5 @@
 import pg from "pg";
+import { failureCode } from "./recovery.js";
 import { config } from "./config.js";
 import type { BalanceSummary, PurchaseInput, PurchaseRecord } from "./types.js";
 import { calculateCashback } from "./utils.js";
@@ -7,7 +8,14 @@ const { Pool } = pg;
 
 export const pool = new Pool({
   connectionString: config.databaseUrl,
+  connectionTimeoutMillis: 10_000,
   ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined
+});
+
+// pg evicts a disconnected idle client. Listen so an idle disconnect
+// cannot become an uncaught EventEmitter error.
+pool.on("error", (error) => {
+  console.warn(`[db-pool] Koneksi idle terputus (${failureCode(error)}).`);
 });
 
 export interface RobloxLink {

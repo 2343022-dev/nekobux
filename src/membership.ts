@@ -1,3 +1,4 @@
+import { isTemporary, scheduleJob } from "./recovery.js";
 import { config } from "./config.js";
 import {
   getLinkByRoblox,
@@ -23,26 +24,18 @@ export async function refreshMembershipByRobloxId(robloxUserId: number): Promise
 
 export function startMembershipScheduler(
   afterRefresh?: () => Promise<void>
-): NodeJS.Timeout {
-  let running = false;
-  const run = async (): Promise<void> => {
-    if (running) return;
-    running = true;
-    try {
-      const links = await listLinks();
-      for (const link of links) {
-        try {
-          await refreshMembership(link);
-        } catch (error) {
-          console.error(`[community] ${link.robloxUsername}: ${errorMessage(error)}`);
-        }
+): () => void {
+  return scheduleJob("membership", async () => {
+    const links = await listLinks();
+    for (const link of links) {
+      try {
+        await refreshMembership(link);
+      } catch (error) {
+        // Avoid querying every account during an outage.
+        if (isTemporary(error)) throw error;
+        console.error(`[community] ${link.robloxUsername}: ${errorMessage(error)}`);
       }
-      if (afterRefresh) await afterRefresh();
-    } finally {
-      running = false;
     }
-  };
-
-  void run();
-  return setInterval(() => void run(), config.membershipCheckMinutes * 60_000);
+    if (afterRefresh) await afterRefresh();
+  }, config.membershipCheckMinutes * 60_000);
 }

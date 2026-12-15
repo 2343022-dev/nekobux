@@ -8,6 +8,7 @@ import {
 } from "discord.js";
 
 import { renderPurchaseCard } from "./card.js";
+import { scheduleJob } from "./recovery.js";
 import { config } from "./config.js";
 
 import {
@@ -147,23 +148,11 @@ export async function processPurchaseCardQueue(
 
 export function startPurchaseCardRetryScheduler(
   client: Client
-): NodeJS.Timeout {
-  const run = (): void => {
-    void processPurchaseCardQueue(client).catch((error) => {
-      console.error(
-        `[purchase-card-scheduler] ${errorMessage(error)}`
-      );
-    });
-  };
-
-  run();
-
-  return setInterval(
-    run,
-    Math.max(
-      5,
-      Math.floor(config.purchaseCardRetrySeconds)
-    ) * 1000
+): () => void {
+  return scheduleJob(
+    "purchase-card-scheduler",
+    () => processPurchaseCardQueue(client),
+    Math.max(5, Math.floor(config.purchaseCardRetrySeconds)) * 1000
   );
 }
 

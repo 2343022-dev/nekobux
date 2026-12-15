@@ -11,7 +11,9 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "db:check": "node dist/checkDatabase.js",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
     "@fontsource/fredoka": "^5.3.0",
